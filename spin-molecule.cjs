@@ -6,10 +6,13 @@ const { execFileSync } = require('node:child_process');
 const { mkdtemp, readFile, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { basename, extname, join, resolve } = require('node:path');
+const { promisify } = require('node:util');
+const { gunzip } = require('node:zlib');
 
+const decompress = promisify(gunzip);
 const size = { width: 960, height: 720 };
 const usage =
-    'Usage: node spin-molecule.cjs <structure.pdb|structure.cif> [output.mp4] [seconds=6] [fps=30]';
+    'Usage: node spin-molecule.cjs <structure.pdb|structure.cif|structure.cif.gz> [output.mp4] [seconds=6] [fps=30]';
 
 async function main([input, output = 'spin.mp4', secondsArg = '6', fpsArg = '30']) {
     if (input === '--help' || input === '-h') {
@@ -18,12 +21,14 @@ async function main([input, output = 'spin.mp4', secondsArg = '6', fpsArg = '30'
     }
     if (!input) throw new Error(usage);
 
+    const compressed = extname(input).toLowerCase() === '.gz';
+    const structureName = compressed ? input.slice(0, -3) : input;
     const format = {
         '.pdb': 'pdb',
         '.cif': 'mmcif',
         '.mmcif': 'mmcif',
-    }[extname(input).toLowerCase()];
-    if (!format) throw new Error('Use a local .pdb, .cif, or .mmcif structure file.');
+    }[extname(structureName).toLowerCase()];
+    if (!format) throw new Error('Use a local .pdb, .cif, or .mmcif structure file, optionally with .gz.');
     if (extname(output).toLowerCase() !== '.mp4') {
         throw new Error('The output filename must end in .mp4.');
     }
@@ -36,7 +41,9 @@ async function main([input, output = 'spin.mp4', secondsArg = '6', fpsArg = '30'
         throw new Error('Use a positive duration and an integer FPS that produce at least two frames.');
     }
 
-    const source = await readFile(input, 'utf8');
+    const source = compressed
+        ? (await decompress(await readFile(input))).toString('utf8')
+        : await readFile(input, 'utf8');
     const { HeadlessPluginContext } = require('molstar/lib/commonjs/mol-plugin/headless-plugin-context');
     const { DefaultPluginSpec } = require('molstar/lib/commonjs/mol-plugin/spec');
     const plugin = new HeadlessPluginContext(
